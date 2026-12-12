@@ -204,6 +204,98 @@ exports.utils = { logger: { info: () => {}, error: () => {} } };
       expect(fs.readFileSync(bundlePath).includes(Buffer.from('addressBook'))).toBe(true)
     })
 
+    it('should apply options.minify to the generated bundle', () => {
+      const template = `
+module.exports = {
+  transport: 'jsonrpc',
+  networks: { ethereum: { package: '@tetherto/wdk-wallet-evm' } },
+  modules: {
+    addressBook: {
+      package: '@tetherto/wdk-p2p-address-book',
+      factory: 'createWorkletModule',
+      events: ['update'],
+    },
+  },
+  allowedModuleMethods: { addressBook: { methods: ['list'] } },
+OPTIONS
+  output: { bundle: './out/BUNDLE' },
+};
+`
+      mockPackageFiles('@tetherto/wdk', {
+        'index.js': 'module.exports = class WDK {}\n'
+      })
+      mockPackageFiles('bare-node-runtime', {
+        'global.js': 'module.exports = {}\n',
+        'imports.json': '{}\n'
+      })
+      mockPackageFiles('@tetherto/wdk-wallet-evm', {
+        'index.js': 'module.exports = class WalletManager {}\n'
+      })
+      mockPackageFiles('@tetherto/wdk-p2p-address-book', {
+        'index.js': 'exports.createWorkletModule = (ctx) => ({ ctx, list: () => [] })\n'
+      })
+      mockPackageFiles('@tetherto/pear-wrk-wdk', {
+        'jsonrpc.js': `
+exports.registerJsonRpcHandlers = () => {};
+exports.utils = { logger: { info: () => {}, error: () => {} } };
+`
+      })
+
+      // Same project, two configs: the default (minify on) and an explicit off.
+      fs.writeFileSync(path.join(tempDir, 'wdk.config.js'), template.replace('OPTIONS', '').replace('BUNDLE', 'minified.bundle'))
+      expect(runCli('generate --skip-link-addons --keep-artifacts --no-types')).toContain('Bundle generated successfully')
+      fs.writeFileSync(path.join(tempDir, 'wdk.config.js'), template.replace('OPTIONS', '  options: { minify: false },\n').replace('BUNDLE', 'readable.bundle'))
+      expect(runCli('generate --skip-link-addons --keep-artifacts --no-types')).toContain('Bundle generated successfully')
+
+      const minified = fs.statSync(path.join(tempDir, 'out', 'minified.bundle')).size
+      const readable = fs.statSync(path.join(tempDir, 'out', 'readable.bundle')).size
+      expect(minified).toBeLessThan(readable)
+    })
+
+    it('should report a minification failure with its own message', () => {
+      const config = `
+module.exports = {
+  transport: 'jsonrpc',
+  networks: { ethereum: { package: '@tetherto/wdk-wallet-evm' } },
+  modules: {
+    broken: {
+      package: 'broken-module',
+      factory: 'createWorkletModule',
+      events: ['update'],
+    },
+  },
+  allowedModuleMethods: { broken: { methods: ['list'] } },
+  output: { bundle: './out/wdk.bundle' },
+};
+`
+      mockPackageFiles('@tetherto/wdk', {
+        'index.js': 'module.exports = class WDK {}\n'
+      })
+      mockPackageFiles('bare-node-runtime', {
+        'global.js': 'module.exports = {}\n',
+        'imports.json': '{}\n'
+      })
+      mockPackageFiles('@tetherto/wdk-wallet-evm', {
+        'index.js': 'module.exports = class WalletManager {}\n'
+      })
+      mockPackageFiles('broken-module', {
+        'index.js': 'exports.createWorkletModule = (ctx) => { const = ; }\n'
+      })
+      mockPackageFiles('@tetherto/pear-wrk-wdk', {
+        'jsonrpc.js': `
+exports.registerJsonRpcHandlers = () => {};
+exports.utils = { logger: { info: () => {}, error: () => {} } };
+`
+      })
+
+      fs.writeFileSync(path.join(tempDir, 'wdk.config.js'), config)
+      const output = runCli('generate --skip-link-addons --keep-artifacts --no-types')
+
+      expect(output).toContain('Bundle generation failed')
+      expect(output).toContain('Minification failed')
+      expect(output).toContain('broken-module/index.js')
+    })
+
     it('should fail when dependencies are missing', () => {
       const config = `
 module.exports = {

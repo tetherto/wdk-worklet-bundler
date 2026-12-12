@@ -9,6 +9,7 @@ import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import type Bundle from 'bare-bundle'
 import type { PackOptions } from 'bare-pack'
+import { transformSync } from 'esbuild'
 import { isJavaScriptPath, stripModuleType, transformEsmToCjs } from './esm-to-cjs'
 
 /** A module specifier, optionally nested under resolution conditions (bare-module-resolve's shape, via bare-pack's typings). */
@@ -34,7 +35,7 @@ export interface PackBundleOptions {
    * (JSC, QuickJS). Defaults to false.
    */
   convertEsmToCjs?: boolean
-  /** Minify converted sources. Only applies with `convertEsmToCjs`. Defaults to true. */
+  /** Minify JavaScript sources and compact JSON while packing. Defaults to true. */
   minify?: boolean
 }
 
@@ -87,14 +88,17 @@ const bundleId = require('bare-bundle-id') as (bundle: Bundle) => Buffer
  *
  * @throws {Error} Whatever bare-pack throws: a bare-module-traverse error
  *   with a `code` such as `MODULE_NOT_FOUND` (with `specifier` and
- *   `referrer`), or, when `convertEsmToCjs` is on, esbuild's TransformFailure
- *   for the first module that cannot be converted, naming the file.
+ *   `referrer`), or esbuild's TransformFailure for the first module that
+ *   cannot be converted (`convertEsmToCjs`) or minified (`minify`), naming
+ *   the file.
  */
 export async function packBundle (options: PackBundleOptions): Promise<PackBundleResult> {
   const { entry, packOptions, convertEsmToCjs = false, minify = true } = options
 
   const stats: EsmToCjsStats = { converted: 0, packagesPatched: 0 }
-  const readModule = convertEsmToCjs ? convertingReadModule(stats, minify) : readModuleFromDisk
+  const readModule = (convertEsmToCjs || minify)
+    ? transformingReadModule(stats, convertEsmToCjs, minify)
+    : readModuleFromDisk
 
   const bundle = await pack(pathToFileURL(entry), {
     ...packOptions,
@@ -118,34 +122,102 @@ export async function packBundle (options: PackBundleOptions): Promise<PackBundl
 }
 
 /**
- * readModule that converts JavaScript to CommonJS and strips `"type": "module"`
- * from package manifests as bare-pack reads each file. bare-pack ≥ 2.2
- * memoizes reads, so each file is transformed once however many hosts are
- * packed. A file that cannot be converted fails the pack right there.
+ * readModule that applies the configured transforms to each file as bare-pack
+ * reads it: minifies every JavaScript module and compacts JSON when `minify`
+ * is on, and additionally converts JavaScript to CommonJS and strips
+ * `"type": "module"` from package manifests when `convertEsmToCjs` is on.
+ * bare-pack ≥ 2.2 memoizes reads, so each file is transformed once however
+ * many hosts are packed. A file that cannot be transformed fails the pack
+ * right there.
  */
-function convertingReadModule (stats: EsmToCjsStats, minify: boolean): ReadModule {
+function transformingReadModule (stats: EsmToCjsStats, convertEsmToCjs: boolean, minify: boolean): ReadModule {
   return async (url) => {
     const source = await readModuleFromDisk(url)
     if (source === null) return null
 
     const filePath = fileURLToPath(url)
     if (isJavaScriptPath(filePath)) {
-      const code = transformEsmToCjs(source.toString(), { minify, sourcefile: filePath })
-      stats.converted++
-      return Buffer.from(code)
+      if (convertEsmToCjs) {
+        const code = transformEsmToCjs(source.toString(), { minify, sourcefile: filePath })
+        stats.converted++
+        return Buffer.from(code)
+      }
+      return minify ? Buffer.from(minifyJavaScript(source.toString(), filePath)) : source
     }
     if (filePath.endsWith(`${path.sep}package.json`)) {
-      let patched: string | null
-      try {
-        patched = stripModuleType(source.toString())
-      } catch (e) {
-        throw new Error(`${filePath}: ${e instanceof Error ? e.message : String(e)}`)
+      if (convertEsmToCjs) {
+        let patched: string | null
+        try {
+          patched = stripModuleType(source.toString())
+        } catch (e) {
+          throw new Error(`${filePath}: ${e instanceof Error ? e.message : String(e)}`)
+        }
+        if (patched !== null) {
+          stats.packagesPatched++
+          return Buffer.from(patched)
+        }
       }
-      if (patched !== null) {
-        stats.packagesPatched++
-        return Buffer.from(patched)
-      }
+      return minify ? Buffer.from(compactJson(source.toString())) : source
+    }
+    if (minify && filePath.endsWith('.json')) {
+      return Buffer.from(compactJson(source.toString()))
     }
     return source
   }
 }
+
+/**
+ * Minify one JavaScript module with esbuild, keeping its module format: ESM
+ * sources keep `import`/`export` and CommonJS sources keep `require` and
+ * `module.exports`. Comments are dropped, so the bundle carries code only.
+ *
+ * @throws {TransformFailure} If esbuild cannot parse the source; its message
+ *   names `sourcefile`, line and column.
+ */
+function minifyJavaScript (source: string, sourcefile: string): string {
+  return transformSync(source, {
+    sourcefile,
+    minify: true,
+    legalComments: 'none'
+  }).code
+}
+
+/**
+ * Strip insignificant whitespace from JSON textually, without re-serializing:
+ * `JSON.parse`/`JSON.stringify` would rewrite numbers (`1e400` becomes
+ * `null`, `-0` becomes `0`) and reorder integer-like keys, changing the data
+ * the bundle carries. String literals are copied verbatim, escapes included.
+ * A file that does not parse is returned unchanged: bare-pack will report it
+ * when the module is loaded, and a minify pass must not turn a packaging
+ * failure into a different one.
+ */
+function compactJson (source: string): string {
+  try {
+    JSON.parse(source)
+  } catch {
+    return source
+  }
+
+  let out = ''
+  let inString = false
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i]
+    if (inString) {
+      out += char
+      if (char === '\\') {
+        out += source[++i] ?? ''
+      } else if (char === '"') {
+        inString = false
+      }
+      continue
+    }
+    if (char === '"') {
+      inString = true
+      out += char
+    } else if (char !== ' ' && char !== '\t' && char !== '\r' && char !== '\n') {
+      out += char
+    }
+  }
+  return out
+}
+

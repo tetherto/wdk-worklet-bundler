@@ -104,6 +104,11 @@ export interface WdkBundleConfig {
 
   /** Build options */
   options?: {
+    /** Minify JavaScript sources and compact JSON modules in the bundle.
+     *  Applies to every JavaScript file for every host, whether or not
+     *  `convertEsmToCjs` is on. Minification drops comments, legal notices
+     *  included. Defaults to true; set false to keep identifiers, line
+     *  structure and legal comments for readable stack traces. */
     minify?: boolean
     sourceMaps?: boolean
     targets?: string[]
