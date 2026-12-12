@@ -110,7 +110,7 @@ export const configSchema = {
     options: {
       type: 'object',
       properties: {
-        minify: { type: 'boolean', description: 'Minify output' },
+        minify: { type: 'boolean', description: 'Minify JavaScript sources and compact JSON modules. Defaults to true.', default: true },
         sourceMaps: { type: 'boolean', description: 'Generate source maps' },
         targets: {
           type: 'array',

@@ -166,6 +166,7 @@ export async function generateBundle (
     // Step 2: Pack the module graph
     const targets = config.options?.targets ?? getDefaultHosts()
     const convertEsmToCjs = shouldConvertEsmToCjs(config)
+    const minify = config.options?.minify ?? true
 
     // Missing peers marked optional via peerDependenciesMeta (e.g.
     // @ledgerhq/ledger-bitcoin for @bitcoinerlab/descriptors) are deferred so
@@ -184,6 +185,7 @@ export async function generateBundle (
     if (verbose) {
       log(`  Packing for hosts: ${targets.join(', ')}`)
       if (convertEsmToCjs) log('  Converting ESM to CJS while packing...')
+      if (minify) log('  Minifying JavaScript sources while packing...')
     }
 
     let packed
@@ -191,6 +193,7 @@ export async function generateBundle (
       packed = await packBundle({
         entry: entryPath,
         convertEsmToCjs,
+        minify,
         packOptions: {
           base: pathToFileURL(config.projectRoot).href,
           hosts: targets,
@@ -217,7 +220,8 @@ export async function generateBundle (
         }
       }
 
-      // esbuild's TransformFailure: a module could not be converted to CommonJS.
+      // esbuild's TransformFailure: a module could not be converted to
+      // CommonJS, or, when conversion is off, could not be minified.
       if (Array.isArray(errors)) {
         return {
           success: false,
@@ -225,7 +229,9 @@ export async function generateBundle (
           typesPath: config.resolvedOutput.types,
           bundleSize: 0,
           duration: Date.now() - startTime,
-          error: `ESM→CJS conversion failed: ${errorMsg}`
+          error: convertEsmToCjs
+            ? `ESM→CJS conversion failed: ${errorMsg}`
+            : `Minification failed: ${errorMsg}`
         }
       }
 

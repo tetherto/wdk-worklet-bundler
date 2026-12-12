@@ -69,6 +69,7 @@ describe('packBundle against the real bare-pack', () => {
   let tempDir: string
   let projDir: string
   let entry: string
+  let trickyJson: string
 
   beforeAll(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wdk-pack-bundle-'))
@@ -82,11 +83,16 @@ describe('packBundle against the real bare-pack', () => {
     fs.mkdirSync(dep, { recursive: true })
     fs.writeFileSync(path.join(dep, 'package.json'), JSON.stringify({
       name: 'esm-dep', version: '1.0.0', type: 'module', main: 'index.js'
-    }))
+    }, null, 2))
     fs.writeFileSync(path.join(dep, 'index.js'),
       "export async function lazy () { return (await import('./extra.mjs')).default }\n" +
       'export const value = 42\n')
     fs.writeFileSync(path.join(dep, 'extra.mjs'), "export default 'extra-loaded'\n")
+
+    // JSON fixture: numbers and key order that JSON.parse/stringify would rewrite.
+    trickyJson = '{\n  "137": 1,\n  "1": 2,\n  "big": 1e400,\n  "neg": -0,\n  "s": "a b\\nc",\n  "dup": 1,\n  "dup": 2\n}\n'
+    fs.writeFileSync(path.join(projDir, 'data.json'), trickyJson)
+    fs.writeFileSync(path.join(projDir, 'bad.json'), '{"a": 1,}\n')
 
     const native = path.join(projDir, 'node_modules/native-dep')
     fs.mkdirSync(native, { recursive: true })
@@ -98,6 +104,7 @@ describe('packBundle against the real bare-pack', () => {
     fs.writeFileSync(entry,
       "const dep = require('esm-dep')\n" +
       "exports.dep = dep\n" +
+      "exports.data = require('./data.json')\n" +
       "exports.loadNative = () => require('native-dep')\n")
   })
 
@@ -149,19 +156,79 @@ describe('packBundle against the real bare-pack', () => {
       expect(a.bundle.id).toBe(a.id)
       expect(b.id).toBe(a.id)
       expect(readable.id).not.toBe(a.id)
+
+      // Minify: false keeps names and line structure in the converted output
+      const readableDep = readFile(readable.bundle, '/node_modules/esm-dep/index.js')
+      expect(readableDep).toContain('async function lazy')
+      expect(readableDep).toContain('const value = 42')
+      expect(readableDep).not.toBe(readFile(a.bundle, '/node_modules/esm-dep/index.js'))
     })
   })
 
   describe('with convertEsmToCjs off', () => {
-    it('should keep ES modules verbatim', async () => {
+    it('should keep ES modules verbatim when minify is off', async () => {
       // Act
-      const result = await packBundle({ entry, packOptions: { base, hosts, linked: true } })
+      const result = await packBundle({ entry, packOptions: { base, hosts, linked: true }, minify: false })
 
       // Assert
       expect([...result.bundle.keys()]).toContain('/node_modules/esm-dep/extra.mjs')
       expect(readFile(result.bundle, '/node_modules/esm-dep/extra.mjs')).toBe("export default 'extra-loaded'\n")
       expect((JSON.parse(readFile(result.bundle, '/node_modules/esm-dep/package.json')) as { type?: string }).type).toBe('module')
       expect(result.esmToCjs).toBeNull()
+    })
+  })
+
+  describe('with minify', () => {
+    it('should minify every JavaScript file for every host when convertEsmToCjs is off', async () => {
+      // Act
+      const minified = await packBundle({ entry, packOptions: { base, hosts, linked: true } })
+      const readable = await packBundle({ entry, packOptions: { base, hosts, linked: true }, minify: false })
+
+      // Assert — the code shrinks, exported names survive, and the hash follows
+      const minifiedEntry = readFile(minified.bundle, '/entry.js')
+      const readableEntry = readFile(readable.bundle, '/entry.js')
+      expect(minifiedEntry.length).toBeLessThan(readableEntry.length)
+      expect(minifiedEntry).toContain('exports.dep')
+      expect(minified.id).not.toBe(readable.id)
+
+      const minifiedDep = readFile(minified.bundle, '/node_modules/esm-dep/index.js')
+      expect(minifiedDep).toContain('export')
+      expect(minifiedDep.length).toBeLessThan(readFile(readable.bundle, '/node_modules/esm-dep/index.js').length)
+    })
+
+    it('should compact JSON when minifying and keep it when not', async () => {
+      // Act
+      const minified = await packBundle({ entry, packOptions: { base, hosts, linked: true } })
+      const readable = await packBundle({ entry, packOptions: { base, hosts, linked: true }, minify: false })
+
+      // Assert — same data, only the whitespace differs
+      const minifiedPkg = readFile(minified.bundle, '/node_modules/esm-dep/package.json')
+      const readablePkg = readFile(readable.bundle, '/node_modules/esm-dep/package.json')
+      expect(JSON.parse(minifiedPkg)).toEqual(JSON.parse(readablePkg))
+      expect(minifiedPkg).not.toMatch(/\n/)
+      expect(readablePkg).toMatch(/\n/)
+    })
+
+    it('should preserve JSON numbers, key order and strings when compacting', async () => {
+      // Act
+      const minified = await packBundle({ entry, packOptions: { base, hosts, linked: true } })
+      const readable = await packBundle({ entry, packOptions: { base, hosts, linked: true }, minify: false })
+
+      // Assert — whitespace goes, the data stays byte-faithful
+      expect(readFile(readable.bundle, '/data.json')).toBe(trickyJson)
+      expect(readFile(minified.bundle, '/data.json')).toBe('{"137":1,"1":2,"big":1e400,"neg":-0,"s":"a b\\nc","dup":1,"dup":2}')
+    })
+
+    it('should leave invalid JSON unchanged', async () => {
+      // Arrange
+      const badEntry = path.join(projDir, 'bad-entry.js')
+      fs.writeFileSync(badEntry, "module.exports = require('./bad.json')\n")
+
+      // Act
+      const result = await packBundle({ entry: badEntry, packOptions: { base, hosts, linked: true } })
+
+      // Assert
+      expect(readFile(result.bundle, '/bad.json')).toBe('{"a": 1,}\n')
     })
   })
 
