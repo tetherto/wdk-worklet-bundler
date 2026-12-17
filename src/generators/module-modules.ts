@@ -61,6 +61,9 @@ export function generateModuleModulesCode (config: ResolvedConfig): string {
 
     lines.push(`moduleManagers['${moduleName}'] = {`)
     lines.push(`  events: ${events},`)
+    if (moduleConfig.keySalt !== undefined) {
+      lines.push(`  keySalt: ${JSON.stringify(moduleConfig.keySalt)},`)
+    }
     lines.push(`  createModule: (ctx) => ${callExpr}`)
     lines.push('};')
   }

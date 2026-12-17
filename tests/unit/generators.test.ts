@@ -128,6 +128,45 @@ describe('Code Generators', () => {
       expect(code).toContain('createModule: (ctx) => FooPkg.createModule(ctx)')
     })
 
+    it('writes the declared key salt on the manager', () => {
+      const code = generateModuleModulesCode(createMockConfig({
+        modules: { addressBook: { package: '@tetherto/wdk-p2p-address-book', keySalt: 'wdk-addressbook-v1' } }
+      }))
+      expect(code).toContain('  keySalt: "wdk-addressbook-v1",')
+    })
+
+    it('gives a key salt only to the manager of a module that declares one', () => {
+      const code = generateModuleModulesCode(createMockConfig({
+        modules: {
+          addressBook: { package: '@tetherto/wdk-p2p-address-book', keySalt: 'wdk-addressbook-v1' },
+          foo: { package: 'foo-pkg' }
+        }
+      }))
+      const requireStub = (): unknown => jest.fn()
+      type Build = (require: (id: string) => unknown) => Record<string, { keySalt?: string }>
+
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval
+      const build = new Function('require', `${code}\nreturn moduleManagers;`) as unknown as Build
+      const moduleManagers = build(requireStub)
+
+      expect(moduleManagers.addressBook.keySalt).toBe('wdk-addressbook-v1')
+      expect('keySalt' in moduleManagers.foo).toBe(false)
+    })
+
+    it('writes a salt that needs escaping as the same string', () => {
+      const salt = 'quote \' double " backslash \\ newline \n non-ASCII é€'
+      const code = generateModuleModulesCode(createMockConfig({
+        modules: { addressBook: { package: '@tetherto/wdk-p2p-address-book', keySalt: salt } }
+      }))
+      type Build = (require: (id: string) => unknown) => Record<string, { keySalt?: string }>
+
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval
+      const build = new Function('require', `${code}\nreturn moduleManagers;`) as unknown as Build
+      const moduleManagers = build(() => jest.fn())
+
+      expect(moduleManagers.addressBook.keySalt).toBe(salt)
+    })
+
     it('stays free of any storage/corestore specifics', () => {
       const code = generateModuleModulesCode(withModules())
       expect(code).not.toContain("require('corestore'")
