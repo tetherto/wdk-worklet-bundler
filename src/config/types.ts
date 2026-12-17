@@ -40,7 +40,7 @@ export interface WdkBundleConfig {
 
   /**
    * Generic module definitions: key -> package + optional factory/events. The
-   * package exports createModule({ seed, config, capabilities, emit }) -> instance;
+   * package exports createModule({ key, config, capabilities, emit }) -> instance;
    * a module needing storage builds it from config (e.g. config.storagePath).
    */
   modules?: {
@@ -51,6 +51,14 @@ export interface WdkBundleConfig {
       factory?: string
       /** Events forwarded host-ward as moduleEvent (e.g. ['update']) */
       events?: string[]
+      /**
+       * Salt of the key the module gets as `key`: 32 bytes pear-wrk-wdk derives
+       * from the wallet seed with this salt (the extract step of HKDF-SHA256).
+       * The key is zeroed when the construction ends: when the factory returns
+       * or throws, or, for a factory that returns a promise, when that promise
+       * settles. One module per salt. Without it the module gets `key: null`.
+       */
+      keySalt?: string
     }
   }
 

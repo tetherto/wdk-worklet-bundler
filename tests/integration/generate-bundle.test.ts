@@ -469,7 +469,7 @@ describe('generateBundle', () => {
     expect(result.success).toBe(false)
     expect(result.error).toBe(
       `The @tetherto/pear-wrk-wdk installed in ${ltsDir} does not export createServerProvider, ` +
-      'so it cannot serve a bare-stow bundle. Install the RC line of the package: npm install @tetherto/pear-wrk-wdk@^1.0.0-rc.0'
+      'so it cannot serve a bare-stow bundle. Install the RC line of the package: npm install @tetherto/pear-wrk-wdk@github:claudiovb/pear-wrk-wdk#9518fcdd0f4e951bdc5f4fcaf7622c0c742d25c2'
     )
   })
 

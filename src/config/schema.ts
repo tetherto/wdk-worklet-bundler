@@ -51,7 +51,8 @@ export const configSchema = {
         properties: {
           package: { type: 'string', description: 'Module package exporting a createModule(ctx) factory' },
           factory: { type: 'string', description: "Named factory export to call (default: the package's default export)" },
-          events: { type: 'array', items: { type: 'string' }, description: 'Events forwarded host-ward as moduleEvent' }
+          events: { type: 'array', items: { type: 'string' }, description: 'Events forwarded host-ward as moduleEvent' },
+          keySalt: { type: 'string', minLength: 1, description: 'Salt of the key the module gets, derived from the wallet seed. One module per salt. Without it the module gets no key.' }
         }
       },
       description: 'Map of module keys to a generic module package + optional factory/events'
@@ -169,6 +170,7 @@ export function validateConfig (config: unknown): asserts config is WdkBundleCon
   validateConfigSchema(config)
   rejectRemovedOptions(config)
   rejectInvalidCombinations(config)
+  rejectSharedKeySalts(config)
 }
 
 /**
@@ -276,5 +278,31 @@ function rejectInvalidCombinations (config: WdkBundleConfig): void {
 
   if (errors.length > 0) {
     throw new Error(`Invalid configuration:\n${errors.map((e) => `  - ${e}`).join('\n')}`)
+  }
+}
+
+/**
+ * Two modules with the same key salt would get the same key, so a salt
+ * belongs to one module only. All duplicates are reported together.
+ *
+ * @throws {Error} If two modules declare the same `keySalt`.
+ */
+function rejectSharedKeySalts (config: WdkBundleConfig): void {
+  const owners = new Map<string, string>()
+  const errors: string[] = []
+
+  for (const [name, { keySalt }] of Object.entries(config.modules ?? {})) {
+    if (keySalt === undefined) continue
+
+    const owner = owners.get(keySalt)
+    if (owner === undefined) {
+      owners.set(keySalt, name)
+    } else {
+      errors.push(`  - /modules/${name}/keySalt: '${keySalt}' is already the key salt of module '${owner}'. Two modules with one salt would get the same key.`)
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Invalid configuration:\n${errors.join('\n')}`)
   }
 }
