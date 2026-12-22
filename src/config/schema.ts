@@ -9,6 +9,7 @@ export const configSchema = {
   $schema: 'http://json-schema.org/draft-07/schema#',
   type: 'object',
   required: ['networks'],
+  additionalProperties: false,
   definitions: {
     protocolAllowedMethods: {
       type: 'object',
@@ -149,7 +150,13 @@ export function validateConfigSchema (config: unknown): asserts config is WdkBun
   if (!valid && (validate.errors != null)) {
     const errors = validate.errors.map((e) => {
       const path = e.instancePath || 'root'
-      return `  - ${path}: ${e.message}`
+      const extraKey = e.keyword === 'additionalProperties'
+        ? (e.params as { additionalProperty?: unknown }).additionalProperty
+        : undefined
+      const detail = typeof extraKey === 'string'
+        ? `${e.message} '${extraKey}'`
+        : e.message
+      return `  - ${path}: ${detail}`
     })
     throw new Error(`Invalid configuration:\n${errors.join('\n')}`)
   }
