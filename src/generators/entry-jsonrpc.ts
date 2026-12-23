@@ -19,7 +19,7 @@ export async function generateJsonRpcEntryPoint (config: ResolvedConfig, outputD
 // DO NOT EDIT MANUALLY
 
 // Polyfills for JSC (TextEncoder, process, etc.) - must be first
-require('bare-node-runtime/global')
+require('bare-wdk-runtime/global')
 const {
   registerJsonRpcHandlers,
   utils: { logger }
