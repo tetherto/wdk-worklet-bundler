@@ -72,7 +72,8 @@ const COMMAND_IDS = {
   dispose: 2,
   callMethod: 3,
   initializeWDK: 6,
-  getSeedAndEntropyFromMnemonic: 7
+  getSeedAndEntropyFromMnemonic: 7,
+  callModule: 11
 }
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
@@ -82,12 +83,11 @@ const ETHEREUM_ADDRESS = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
 const BITCOIN_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'
 
 // Nothing listens on these: no call of the test reaches a chain.
-const WDK_CONFIG = JSON.stringify({
-  networks: {
-    ethereum: { blockchain: 'ethereum', config: { provider: 'http://127.0.0.1:9' } },
-    bitcoin: { blockchain: 'bitcoin', config: { host: '127.0.0.1', port: 9, network: 'bitcoin' } }
-  }
-})
+const NETWORKS = {
+  ethereum: { blockchain: 'ethereum', config: { provider: 'http://127.0.0.1:9' } },
+  bitcoin: { blockchain: 'bitcoin', config: { host: '127.0.0.1', port: 9, network: 'bitcoin' } }
+}
+const WDK_CONFIG = JSON.stringify({ networks: NETWORKS })
 
 // What every session below answers.
 const SESSION = {
@@ -115,13 +115,14 @@ const makeConfig = (transport: Transport): ResolvedConfig => ({
  * for the bare-sidecar target and this machine, unless the options say otherwise.
  *
  * @param options.defer - Specifiers to defer besides the missing optional peers.
+ * @param config - The config of the entry. The two wallets of makeConfig by default.
  */
 async function packWorklet (
   name: string,
   transport: Transport,
-  options: Partial<StowBundleOptions> = {}
+  options: Partial<StowBundleOptions> = {},
+  config: ResolvedConfig = makeConfig(transport)
 ): Promise<StowBundleResult & { hostDir: string }> {
-  const config = makeConfig(transport)
   const hostDir = path.join(WORK_DIR, name, 'host')
   const entry = await generateEntryPoint(config, path.join(WORK_DIR, name))
   const { installed } = validateDependencies(getPackageList(config), REPO_ROOT)
@@ -252,6 +253,146 @@ describe('generated worklet in a Bare process', () => {
 
       // Assert
       expect(session).toEqual(SESSION)
+    }, TEST_TIMEOUT_MS)
+  })
+
+  describe('with modules that declare a key salt', () => {
+    // Reports what its factory received: tests/fixtures/module-key-probe.
+    const PROBE = 'module-key-probe'
+    const ESCAPED_SALT = 'quote \' double " backslash \\ newline \n non-ASCII é€'
+    const MODULES = {
+      addressBook: { package: PROBE, keySalt: 'wdk-addressbook-v1' },
+      afterAwait: { package: PROBE, factory: 'createAfterAwait', keySalt: 'probe-after-await-v1' },
+      escaped: { package: PROBE, keySalt: ESCAPED_SALT },
+      noSalt: { package: PROBE },
+      throws: { package: PROBE, factory: 'createThrowing', keySalt: 'probe-throws-v1' },
+      rejects: { package: PROBE, factory: 'createRejecting', keySalt: 'probe-rejects-v1' }
+    }
+
+    // HMAC-SHA256 with the salt, in UTF-8, as the key and the seed of the mnemonic as the message.
+    const KEYS = {
+      addressBook: 'fffa66c3dcbaac41ffb5a8b1eadc179e381ac9bb67f1f37ab6c67ee593c07f4a',
+      afterAwait: '0f89d12b0677bada3bc021525e1684f8827967f4ce3f23a75b25420afc09f553',
+      escaped: '50f85a51769ae611d6b991cc75fce09e357329f6e07e3149f144c2d7a093b5e2',
+      addressBookOfOtherMnemonic: 'c8f0d5dd4de58181a70e9e2f6f054d66a296a727fd0bb1dbae5191cdb4eee5e8'
+    }
+    const OTHER_MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow'
+    const ZEROS = '00'.repeat(32)
+
+    // What a factory receives: no seed.
+    const CONTEXT = ['capabilities', 'config', 'emit', 'key']
+
+    // What callModule answers for a module whose factory failed.
+    const failedToInitialize = (module: string, error: string): string =>
+      JSON.stringify({ code: 'WDK_MANAGER_INIT', name: 'Error', message: `Module "${module}" failed to initialize: ${error}` })
+
+    let hostDir: string
+
+    beforeAll(async () => {
+      // Next to the entries, where the generated entry resolves it.
+      fs.cpSync(path.join(REPO_ROOT, 'tests/fixtures', PROBE), path.join(WORK_DIR, 'node_modules', PROBE), { recursive: true })
+      ;({ hostDir } = await packWorklet('module-keys', 'bare-rpc', {}, { ...makeConfig('bare-rpc'), modules: MODULES }))
+    }, PACK_TIMEOUT_MS)
+
+    /** Initialize the WDK with every module of MODULES. The config of each module is its name. */
+    async function initialize (call: Call, mnemonic: string): Promise<void> {
+      const { encryptionKey, encryptedSeedBuffer } = await call('getSeedAndEntropyFromMnemonic', { mnemonic })
+      const modules = Object.fromEntries(Object.keys(MODULES).map((name) => [name, { name }]))
+
+      await call('initializeWDK', { encryptionKey, encryptedSeed: encryptedSeedBuffer, config: JSON.stringify({ networks: NETWORKS, modules }) })
+    }
+
+    /** Call a method of a module, without arguments, and give its result. */
+    async function callModule (call: Call, module: keyof typeof MODULES, method: string): Promise<unknown> {
+      const { result } = await call('callModule', { module, method, args: '[]' })
+
+      return JSON.parse(result as string)
+    }
+
+    it('should give a module the HMAC-SHA256 of its salt over the seed, and zero it once constructed', async () => {
+      // Arrange
+      const { call, ipc } = await start(hostDir, 'bare-rpc')
+      await initialize(call, MNEMONIC)
+
+      // Act
+      const received = await callModule(call, 'addressBook', 'report')
+
+      // Assert
+      expect(received).toEqual({ context: CONTEXT, key: KEYS.addressBook, keyAfterConstruction: ZEROS })
+      expect(await terminate(ipc)).toBe(0)
+    }, TEST_TIMEOUT_MS)
+
+    it('should keep the key of a factory that reads it after an await until its promise settles', async () => {
+      // Arrange
+      const { call, ipc } = await start(hostDir, 'bare-rpc')
+      await initialize(call, MNEMONIC)
+
+      // Act
+      const received = await callModule(call, 'afterAwait', 'report')
+
+      // Assert
+      expect(received).toEqual({ context: CONTEXT, key: KEYS.afterAwait, keyAfterConstruction: ZEROS })
+      expect(await terminate(ipc)).toBe(0)
+    }, TEST_TIMEOUT_MS)
+
+    it('should derive the key of a salt that needs escaping in the entry from its exact UTF-8 bytes', async () => {
+      // Arrange
+      const { call, ipc } = await start(hostDir, 'bare-rpc')
+      await initialize(call, MNEMONIC)
+
+      // Act
+      const received = await callModule(call, 'escaped', 'report')
+
+      // Assert
+      expect(received).toEqual({ context: CONTEXT, key: KEYS.escaped, keyAfterConstruction: ZEROS })
+      expect(await terminate(ipc)).toBe(0)
+    }, TEST_TIMEOUT_MS)
+
+    it('should give a module without a salt no key', async () => {
+      // Arrange
+      const { call, ipc } = await start(hostDir, 'bare-rpc')
+      await initialize(call, MNEMONIC)
+
+      // Act
+      const received = await callModule(call, 'noSalt', 'report')
+
+      // Assert
+      expect(received).toEqual({ context: CONTEXT, key: null, keyAfterConstruction: null })
+      expect(await terminate(ipc)).toBe(0)
+    }, TEST_TIMEOUT_MS)
+
+    it('should zero the key of a factory that throws or rejects, and keep the worklet and the wallet answering', async () => {
+      // Arrange
+      const { call, ipc } = await start(hostDir, 'bare-rpc')
+      await initialize(call, MNEMONIC)
+
+      // Act
+      const failures = await Promise.allSettled([callModule(call, 'throws', 'report'), callModule(call, 'rejects', 'report')])
+      const keysOfFailedFactories = await callModule(call, 'addressBook', 'keysOfFailedFactories')
+      const ethereum = await call('callMethod', { methodName: 'getAddress', network: 'ethereum', accountIndex: 0 })
+
+      // Assert
+      expect(failures).toMatchObject([
+        { status: 'rejected', reason: { code: 'WDK_MANAGER_INIT', message: failedToInitialize('throws', 'The factory failed') } },
+        { status: 'rejected', reason: { code: 'WDK_MANAGER_INIT', message: failedToInitialize('rejects', 'The factory failed after an await') } }
+      ])
+      expect(keysOfFailedFactories).toEqual({ throws: ZEROS, rejects: ZEROS })
+      expect(ethereum).toEqual(SESSION.ethereum)
+      expect(await terminate(ipc)).toBe(0)
+    }, TEST_TIMEOUT_MS)
+
+    it('should derive the keys again from the seed of a new initialization', async () => {
+      // Arrange
+      const { call, ipc } = await start(hostDir, 'bare-rpc')
+      await initialize(call, MNEMONIC)
+
+      // Act
+      await initialize(call, OTHER_MNEMONIC)
+      const received = await callModule(call, 'addressBook', 'report')
+
+      // Assert
+      expect(received).toEqual({ context: CONTEXT, key: KEYS.addressBookOfOtherMnemonic, keyAfterConstruction: ZEROS })
+      expect(await terminate(ipc)).toBe(0)
     }, TEST_TIMEOUT_MS)
   })
 

@@ -125,6 +125,47 @@ describe('Config Schema Validation', () => {
       expect(() => validateConfig(config)).not.toThrow()
     })
 
+    it('should validate a module with a key salt', () => {
+      const config = {
+        ...REQUIRED,
+        networks: { eth: { package: 'pkg' } },
+        modules: { addressBook: { package: '@tetherto/wdk-p2p-address-book', keySalt: 'wdk-addressbook-v1' } }
+      }
+      expect(() => validateConfig(config)).not.toThrow()
+    })
+
+    it('should fail if a key salt is empty', () => {
+      const config = {
+        ...REQUIRED,
+        networks: { eth: { package: 'pkg' } },
+        modules: { addressBook: { package: '@tetherto/wdk-p2p-address-book', keySalt: '' } }
+      }
+      expect(() => validateConfig(config)).toThrow('Invalid configuration:\n  - /modules/addressBook/keySalt: must NOT have fewer than 1 characters')
+    })
+
+    it('should fail if a key salt is not a string', () => {
+      const config = {
+        ...REQUIRED,
+        networks: { eth: { package: 'pkg' } },
+        modules: { addressBook: { package: '@tetherto/wdk-p2p-address-book', keySalt: 1 } }
+      }
+      expect(() => validateConfig(config)).toThrow('Invalid configuration:\n  - /modules/addressBook/keySalt: must be string')
+    })
+
+    it('should fail if two modules declare the same key salt', () => {
+      const config = {
+        ...REQUIRED,
+        networks: { eth: { package: 'pkg' } },
+        modules: {
+          addressBook: { package: '@tetherto/wdk-p2p-address-book', keySalt: 'wdk-addressbook-v1' },
+          contacts: { package: 'contacts-pkg', keySalt: 'wdk-addressbook-v1' }
+        }
+      }
+      expect(() => validateConfig(config)).toThrow(
+        "Invalid configuration:\n  - /modules/contacts/keySalt: 'wdk-addressbook-v1' is already the key salt of module 'addressBook'. Two modules with one salt would get the same key."
+      )
+    })
+
     it('should fail if a module package is missing', () => {
       const config = {
         ...REQUIRED,

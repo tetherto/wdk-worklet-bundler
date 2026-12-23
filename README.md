@@ -353,12 +353,17 @@ module.exports = {
   // ── Modules ───────────────────────────────────────────────
   // Other packages hosted in the worklet and called with callModule.
   // `factory` names the export that creates the module (default: the
-  // default export); `events` are forwarded to the host.
+  // default export); `events` are forwarded to the host. `keySalt`
+  // gives the module a key derived from the wallet seed with that
+  // salt, one module per salt; without it the module gets no key.
+  // The key is zeroed when the construction ends: when the factory
+  // returns or throws, or when the promise it returns settles.
   modules: {
     addressBook: {
       package: "@tetherto/wdk-p2p-address-book",
       factory: "createWorkletModule",
       events: ["update"],
+      keySalt: "wdk-addressbook-v1",
     },
   },
 

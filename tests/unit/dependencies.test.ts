@@ -691,7 +691,7 @@ describe('Dependency Validator', () => {
 
   describe('toInstallSpec', () => {
     it('should give the commit of the RC line for pear-wrk-wdk', () => {
-      expect(toInstallSpec('@tetherto/pear-wrk-wdk')).toBe('@tetherto/pear-wrk-wdk@^1.0.0-rc.0')
+      expect(toInstallSpec('@tetherto/pear-wrk-wdk')).toBe('@tetherto/pear-wrk-wdk@github:claudiovb/pear-wrk-wdk#9518fcdd0f4e951bdc5f4fcaf7622c0c742d25c2')
     })
 
     it('should give the line of bare-stow-runtime that pairs with the pinned bare-stow', () => {
