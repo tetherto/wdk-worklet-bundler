@@ -10,7 +10,7 @@ export function getPackageList (config: WdkBundleConfig): string[] {
   // Add core (always required implicitly, unless overriden/preloaded logic changes)
   // For validation, we should probably check it.
   packages.add('@tetherto/wdk')
-  packages.add('bare-node-runtime')
+  packages.add('bare-wdk-runtime')
   // Both transport entries require the Pear Worklet runtime unconditionally
   // (hrpc → @tetherto/pear-wrk-wdk/worklet, jsonrpc → @tetherto/pear-wrk-wdk/jsonrpc)
   packages.add('@tetherto/pear-wrk-wdk')

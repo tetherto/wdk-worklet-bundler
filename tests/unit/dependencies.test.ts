@@ -541,7 +541,7 @@ describe('Dependency Validator', () => {
     })
 
     it('returns plain package names unchanged', () => {
-      expect(installablePackageRoot('bare-node-runtime')).toBe('bare-node-runtime')
+      expect(installablePackageRoot('bare-wdk-runtime')).toBe('bare-wdk-runtime')
       expect(installablePackageRoot('@tetherto/wdk')).toBe('@tetherto/wdk')
     })
 

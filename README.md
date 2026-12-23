@@ -5,7 +5,7 @@ CLI tool for generating optimized worklet bundles for WDK (Wallet Development Ki
 This architecture ensures:
 
 - **Performance:** Heavy cryptographic operations do not block the UI thread.
-- **Compatibility:** Provides a Node.js-like environment (via `bare-node-runtime`) for standard crypto libraries.
+- **Compatibility:** Provides a Node.js-like environment (via `bare-wdk-runtime`) for standard crypto libraries.
 - **Isolation:** Securely encapsulates wallet logic and private keys.
 
 See the [Worklet Bundler documentation](https://docs.wdk.tether.io/tools/worklet-bundler/).

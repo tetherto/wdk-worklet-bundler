@@ -100,7 +100,7 @@ module.exports = {
 
       mockPackage('@tetherto/wdk-wallet-evm-erc-4337')
       mockPackage('@tetherto/wdk')
-      mockPackage('bare-node-runtime')
+      mockPackage('bare-wdk-runtime')
       mockPackage('@tetherto/pear-wrk-wdk')
 
       const output = runCli('validate')
@@ -171,7 +171,7 @@ module.exports = {
       mockPackageFiles('@tetherto/wdk', {
         'index.js': 'module.exports = class WDK {}\n'
       })
-      mockPackageFiles('bare-node-runtime', {
+      mockPackageFiles('bare-wdk-runtime', {
         'global.js': 'module.exports = {}\n',
         'imports.json': '{}\n'
       })
@@ -253,7 +253,7 @@ module.exports = {
 `
       fs.writeFileSync(path.join(tempDir, 'wdk.config.js'), config)
       mockPackage('@tetherto/wdk')
-      mockPackage('bare-node-runtime')
+      mockPackage('bare-wdk-runtime')
 
       const output = runCli('generate --install')
 
@@ -274,7 +274,7 @@ module.exports = {
 
       mockPackage('@tetherto/wdk-wallet-evm-erc-4337')
       mockPackage('@tetherto/wdk')
-      mockPackage('bare-node-runtime')
+      mockPackage('bare-wdk-runtime')
       mockPackage('@tetherto/pear-wrk-wdk')
 
       const output = runCli('generate --dry-run')
@@ -299,7 +299,7 @@ module.exports = {
       fs.writeFileSync(path.join(tempDir, 'wdk.config.js'), config)
       mockPackage('@tetherto/wdk-wallet-evm-erc-4337')
       mockPackage('@tetherto/wdk')
-      mockPackage('bare-node-runtime')
+      mockPackage('bare-wdk-runtime')
       mockPackage('@tetherto/pear-wrk-wdk')
 
       const output = runCli('generate --dry-run --link-addons')
@@ -367,7 +367,7 @@ module.exports = {
 
       mockPackage('@tetherto/wdk-wallet-evm-erc-4337')
       mockPackage('@tetherto/wdk')
-      mockPackage('bare-node-runtime')
+      mockPackage('bare-wdk-runtime')
 
       const output = runCli('validate -c custom/my-config.js')
 
