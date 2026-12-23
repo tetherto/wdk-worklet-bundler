@@ -281,8 +281,13 @@ module.exports = {
 
   // ── Build options ─────────────────────────────────────────
   options: {
-    // Minify the generated bundle (default: false).
-    // Accepted by the config schema but not applied by the bundler yet.
+    // Minify JavaScript sources and compact JSON modules in the bundle
+    // (default: true). Applies to every JavaScript file for every host,
+    // whether or not convertEsmToCjs is on. Minification drops comments,
+    // legal notices included, and parses every module with esbuild, so a
+    // module esbuild cannot parse fails the build. Set false to keep
+    // identifiers, line structure and legal comments for readable stack
+    // traces on device.
     minify: true,
 
     // Generate source maps (default: false).
